@@ -1,0 +1,10 @@
+mariadb_data/
+mongodb_data/
+
+
+pycache/
+*.pyc
+.venv/
+venv/
+
+.idea/

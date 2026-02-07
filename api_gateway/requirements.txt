@@ -1,0 +1,7 @@
+fastapi
+uvicorn
+pydantic[email]
+grpcio
+grpcio-tools
+protobuf
+python-dotenv

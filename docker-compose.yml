@@ -1,0 +1,132 @@
+version: '3.9'
+
+services:
+  mariadb:
+    image: mariadb:latest
+    container_name: mariadb-container
+    environment:
+      MARIADB_ROOT_PASSWORD: ${MARIADB_ROOT_PASSWORD}
+      MARIADB_DATABASE: ${MARIADB_DATABASE}
+      MARIADB_USER: ${MARIADB_USER}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD}
+    ports:
+      - "3306:3306"
+    volumes:
+      - ./mariadb_data:/var/lib/mysql
+    restart: always
+    networks:
+      - proiect-net
+    healthcheck:
+      test: ["CMD", "mariadb", "-u", "${MARIADB_USER}", "-p${MARIADB_PASSWORD}", "-e", "SELECT 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+
+  mongodb:
+    image: mongo:latest
+    container_name: mongodb-container
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: ${MONGO_INITDB_ROOT_USERNAME}
+      MONGO_INITDB_ROOT_PASSWORD: ${MONGO_INITDB_ROOT_PASSWORD}
+
+      MONGO_CLIENTI_DB: ${MONGO_CLIENTI_DB}
+      MONGO_CLIENTI_USER: ${MONGO_CLIENTI_USER}
+      MONGO_CLIENTI_PASSWORD: ${MONGO_CLIENTI_PASSWORD}
+    ports:
+      - "27017:27017"
+    volumes:
+      - ./mongodb_data:/data/db
+      - ./db/mongo-init.js:/docker-entrypoint-initdb.d/mongo-init.js:ro
+    restart: always
+    networks:
+      - proiect-net
+    healthcheck:
+      test: ["CMD", "mongosh", "--eval", "db.adminCommand('ping')"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 5s
+
+  idm-service:
+    build:
+      context: ./idm_service
+    container_name: idm-service
+    environment:
+      PYTHONUNBUFFERED: 1
+      MARIADB_HOST: mariadb-container
+      MARIADB_USER: ${MARIADB_USER}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD}
+      MARIADB_DATABASE: ${MARIADB_DATABASE}
+      SECRET_KEY: ${SECRET_KEY}
+      ALGORITHM: ${ALGORITHM}
+    ports:
+      - "50051:50051"
+    networks:
+      - proiect-net
+    depends_on:
+      mariadb:
+        condition: service_healthy
+
+  event-api:
+    build:
+      context: ./event_data_management_api
+    container_name: event-api
+    environment:
+      MARIADB_HOST: mariadb-container
+      MARIADB_USER: ${MARIADB_USER}
+      MARIADB_PASSWORD: ${MARIADB_PASSWORD}
+      MARIADB_DATABASE: ${MARIADB_DATABASE}
+      IDM_GRPC_HOST: idm-service:50051
+    ports:
+      - "8000:8000"
+    networks:
+      - proiect-net
+    depends_on:
+      mariadb:
+        condition: service_healthy
+      idm-service:
+        condition: service_started
+
+  client-api:
+    build:
+      context: ./client_management_api
+    container_name: client-api
+    environment:
+      MONGO_CLIENTI_USER: ${MONGO_CLIENTI_USER}
+      MONGO_CLIENTI_PASSWORD: ${MONGO_CLIENTI_PASSWORD}
+      MONGO_CLIENTI_DB: ${MONGO_CLIENTI_DB}
+      DB_HOST: mongodb-container
+      IDM_GRPC_HOST: idm-service:50051
+      EVENT_API_URL: http://event-api:8000/api/event-manager
+      SERVICE_USERNAME: ${SERVICE_USERNAME}
+      SERVICE_PASSWORD: ${SERVICE_PASSWORD}
+    ports:
+      - "8001:8001"
+    networks:
+      - proiect-net
+    depends_on:
+      mongodb:
+        condition: service_healthy
+      idm-service:
+        condition: service_started
+      event-api:
+        condition: service_started
+
+  api-gateway:
+    build:
+      context: ./api_gateway
+    container_name: api-gateway
+    ports:
+      - "8080:8080"
+    environment:
+      IDM_GRPC_HOST: idm-service:50051
+    networks:
+      - proiect-net
+    depends_on:
+      idm-service:
+        condition: service_started
+
+networks:
+  proiect-net:
+    driver: bridge

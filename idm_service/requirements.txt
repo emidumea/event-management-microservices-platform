@@ -1,0 +1,7 @@
+grpcio
+grpcio-tools
+sqlalchemy
+pymysql
+python-dotenv
+pyjwt
+passlib[bcrypt]
